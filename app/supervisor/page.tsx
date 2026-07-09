@@ -55,8 +55,8 @@ export default function SupervisorHome() {
       .eq('status', 'NC')
       .order('created_at', { ascending: false })
 
-    setChecklists((cls as Checklist[]) || [])
-    setPendencias((pend as Pendencia[]) || [])
+    setChecklists((cls as unknown as Checklist[]) || [])
+    setPendencias((pend as unknown as Pendencia[]) || [])
     setCarregando(false)
   }
 
