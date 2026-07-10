@@ -78,7 +78,7 @@ export default function MotoristaHome() {
               </p>
               <p className={`text-xs mt-0.5 ${alertaCNH.status === 'vencido' ? 'text-red-600' : 'text-yellow-600'}`}>
                 {alertaCNH.status === 'vencido'
-                  ? `Venceu há ${Math.abs(alertaCNH.dias)} dia(s). Regularize sua situação.`
+                  ? 'Em nossos dados, consta que sua CNH está vencida. Caso já tenha resolvido esse problema, atualize suas informações com o gestor da frota. Obrigado!'
                   : `Vence em ${alertaCNH.dias} dia(s). Providencie a renovação.`}
               </p>
             </div>

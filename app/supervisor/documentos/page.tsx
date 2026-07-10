@@ -30,6 +30,9 @@ export default function SupervisorDocumentos() {
   const [veiculoId, setVeiculoId] = useState('')
   const [usuarioId, setUsuarioId] = useState('')
   const [vinculo, setVinculo] = useState<'veiculo' | 'motorista'>('veiculo')
+  const [editando, setEditando] = useState<Documento | null>(null)
+  const [novaValidade, setNovaValidade] = useState('')
+  const [atualizando, setAtualizando] = useState(false)
 
   useEffect(() => {
     const dados = localStorage.getItem('usuario')
@@ -93,6 +96,23 @@ export default function SupervisorDocumentos() {
     )
   }
 
+  async function atualizar(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editando) return
+    setAtualizando(true)
+    await supabase.from('documentos').update({ validade: novaValidade }).eq('id', editando.id)
+    setEditando(null)
+    setNovaValidade('')
+    setAtualizando(false)
+    carregarDados()
+  }
+
+  async function excluir(id: string) {
+    if (!confirm('Deseja excluir este documento?')) return
+    await supabase.from('documentos').delete().eq('id', id)
+    carregarDados()
+  }
+
   function handleVinculo(v: 'veiculo' | 'motorista') {
     setVinculo(v)
     setTipo(v === 'veiculo' ? DOCUMENTOS_VEICULO[0] : DOCUMENTOS_MOTORISTA[0])
@@ -152,6 +172,7 @@ export default function SupervisorDocumentos() {
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Vinculado a</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Validade</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Status</th>
+                  <th className="px-4 py-3"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -165,6 +186,22 @@ export default function SupervisorDocumentos() {
                       {new Date(d.validade + 'T00:00:00').toLocaleDateString('pt-BR')}
                     </td>
                     <td className="px-4 py-3">{badgeStatus(d.validade)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => { setEditando(d); setNovaValidade(d.validade) }}
+                          className="text-xs text-blue-600 hover:text-blue-800 font-medium"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => excluir(d.id)}
+                          className="text-xs text-red-400 hover:text-red-600 font-medium"
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -172,6 +209,39 @@ export default function SupervisorDocumentos() {
           )}
         </div>
       </div>
+
+      {editando && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
+            <h2 className="text-lg font-bold text-gray-900 mb-1">Atualizar validade</h2>
+            <p className="text-sm text-gray-500 mb-5">
+              {editando.tipo} — {editando.veiculos ? editando.veiculos.placa : editando.usuarios?.nome}
+            </p>
+            <form onSubmit={atualizar} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nova data de validade</label>
+                <input
+                  type="date"
+                  value={novaValidade}
+                  onChange={(e) => setNovaValidade(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#2db84b]"
+                  required
+                />
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button type="button" onClick={() => setEditando(null)}
+                  className="flex-1 py-3 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={atualizando}
+                  className="flex-1 py-3 rounded-xl bg-[#2db84b] text-white text-sm font-semibold hover:bg-[#239b3d] disabled:opacity-50">
+                  {atualizando ? 'Salvando...' : 'Salvar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {mostrarForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
