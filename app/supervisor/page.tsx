@@ -56,7 +56,16 @@ export default function SupervisorHome() {
       .order('created_at', { ascending: false })
 
     setChecklists((cls as unknown as Checklist[]) || [])
-    setPendencias((pend as unknown as Pendencia[]) || [])
+
+    const todasPendencias = (pend as unknown as Pendencia[]) || []
+    const seen = new Set<string>()
+    const pendenciasUnicas = todasPendencias.filter(p => {
+      const key = `${p.checklist_templates?.numero_item}-${p.checklists?.veiculos?.placa}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    setPendencias(pendenciasUnicas)
     setCarregando(false)
   }
 

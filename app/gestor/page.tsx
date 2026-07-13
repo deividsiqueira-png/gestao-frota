@@ -57,8 +57,9 @@ export default function GestorHome() {
 
     const { data: pendencias } = await supabase
       .from('itens_checklist')
-      .select('id, checklist_id')
+      .select('id, checklist_id, template_id')
       .eq('status', 'NC')
+      .order('created_at', { ascending: false })
 
     const { data: veiculosList } = await supabase
       .from('veiculos')
@@ -72,24 +73,29 @@ export default function GestorHome() {
       .filter(m => m.custo && m.data_realizada)
       .reduce((acc, m) => acc + (m.custo || 0), 0)
     setTotalGasto(gasto)
-    setTotalPendencias((pendencias || []).length)
     setTotalChecklists((checklists || []).length)
 
     if (veiculosList && checklists && pendencias) {
       const resumo = veiculosList.map(v => {
         const cls = checklists.filter((c: any) => c.veiculo_id === v.id)
-        const pends = pendencias.filter((p: any) =>
-          cls.some((c: any) => c.id === p.checklist_id)
-        )
+        const clsIds = new Set(cls.map((c: any) => c.id))
+        const seen = new Set<number>()
+        const pendsUnicas = (pendencias as any[]).filter(p => {
+          if (!clsIds.has(p.checklist_id)) return false
+          if (seen.has(p.template_id)) return false
+          seen.add(p.template_id)
+          return true
+        })
         return {
           placa: v.placa,
           modelo: v.modelo,
           total_checklists: cls.length,
-          total_pendencias: pends.length,
+          total_pendencias: pendsUnicas.length,
           dias_parado: 0,
         }
       }).sort((a, b) => b.total_pendencias - a.total_pendencias)
       setVeiculos(resumo)
+      setTotalPendencias(resumo.reduce((acc, v) => acc + v.total_pendencias, 0))
     }
 
     setCarregando(false)
