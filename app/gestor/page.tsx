@@ -57,9 +57,9 @@ export default function GestorHome() {
 
     const { data: pendencias } = await supabase
       .from('itens_checklist')
-      .select('id, checklist_id, template_id')
+      .select('id, checklist_id, template_id, checklists(data)')
       .eq('status', 'NC')
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
 
     const { data: veiculosList } = await supabase
       .from('veiculos')
@@ -79,19 +79,24 @@ export default function GestorHome() {
       const resumo = veiculosList.map(v => {
         const cls = checklists.filter((c: any) => c.veiculo_id === v.id)
         const clsIds = new Set(cls.map((c: any) => c.id))
-        const seen = new Set<number>()
-        const pendsUnicas = (pendencias as any[]).filter(p => {
-          if (!clsIds.has(p.checklist_id)) return false
-          if (seen.has(p.template_id)) return false
-          seen.add(p.template_id)
-          return true
+        const grupos = new Map<number, any[]>()
+        ;(pendencias as any[]).filter(p => clsIds.has(p.checklist_id)).forEach(p => {
+          if (!grupos.has(p.template_id)) grupos.set(p.template_id, [])
+          grupos.get(p.template_id)!.push(p)
+        })
+        const hoje = new Date()
+        let maxDias = 0
+        grupos.forEach(items => {
+          const d = new Date(items[0].checklists?.data + 'T00:00:00')
+          const dias = Math.floor((hoje.getTime() - d.getTime()) / (1000 * 60 * 60 * 24))
+          if (dias > maxDias) maxDias = dias
         })
         return {
           placa: v.placa,
           modelo: v.modelo,
           total_checklists: cls.length,
-          total_pendencias: pendsUnicas.length,
-          dias_parado: 0,
+          total_pendencias: grupos.size,
+          dias_parado: maxDias,
         }
       }).sort((a, b) => b.total_pendencias - a.total_pendencias)
       setVeiculos(resumo)
@@ -255,6 +260,7 @@ export default function GestorHome() {
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Checklists</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Itens NC</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Taxa NC</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Pend. mais antiga</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -275,6 +281,15 @@ export default function GestorHome() {
                       {v.total_checklists > 0
                         ? `${Math.round((v.total_pendencias / v.total_checklists) * 100)}%`
                         : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-sm">
+                      {v.total_pendencias === 0 ? (
+                        <span className="text-gray-400">—</span>
+                      ) : (
+                        <span className={`font-semibold ${v.dias_parado >= 7 ? 'text-red-500' : 'text-orange-500'}`}>
+                          {v.dias_parado === 0 ? 'hoje' : `${v.dias_parado}d`}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

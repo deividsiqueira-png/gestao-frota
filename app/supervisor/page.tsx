@@ -16,11 +16,14 @@ interface Checklist {
 interface Pendencia {
   id: string
   checklist_id: string
+  template_id: number
   descricao: string
   status: string
   foto_url: string | null
   checklist_templates: { descricao: string; numero_item: number }
-  checklists: { data: string; veiculos: { placa: string } }
+  checklists: { data: string; veiculo_id: string; veiculos: { placa: string } }
+  primeiraData?: string
+  diasSemResolucao?: number
 }
 
 export default function SupervisorHome() {
@@ -30,6 +33,11 @@ export default function SupervisorHome() {
   const [pendencias, setPendencias] = useState<Pendencia[]>([])
   const [aba, setAba] = useState<'visao_geral' | 'pendencias'>('visao_geral')
   const [carregando, setCarregando] = useState(true)
+  const [agendando, setAgendando] = useState<Pendencia | null>(null)
+  const [tipoManutencao, setTipoManutencao] = useState('Outro')
+  const [descricaoManutencao, setDescricaoManutencao] = useState('')
+  const [dataPrevManutencao, setDataPrevManutencao] = useState('')
+  const [salvandoManutencao, setSalvandoManutencao] = useState(false)
 
   useEffect(() => {
     const dados = localStorage.getItem('usuario')
@@ -51,19 +59,26 @@ export default function SupervisorHome() {
 
     const { data: pend } = await supabase
       .from('itens_checklist')
-      .select('id, checklist_id, status, foto_url, checklist_templates(descricao, numero_item), checklists(data, veiculos(placa))')
+      .select('id, checklist_id, template_id, status, foto_url, checklist_templates(descricao, numero_item), checklists(data, veiculo_id, veiculos(placa))')
       .eq('status', 'NC')
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
 
     setChecklists((cls as unknown as Checklist[]) || [])
 
-    const todasPendencias = (pend as unknown as Pendencia[]) || []
-    const seen = new Set<string>()
-    const pendenciasUnicas = todasPendencias.filter(p => {
-      const key = `${p.checklist_templates?.numero_item}-${p.checklists?.veiculos?.placa}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
+    const rawPend = (pend as unknown as Pendencia[]) || []
+    const grupos = new Map<string, Pendencia[]>()
+    rawPend.forEach(p => {
+      const key = `${p.template_id}-${p.checklists?.veiculos?.placa}`
+      if (!grupos.has(key)) grupos.set(key, [])
+      grupos.get(key)!.push(p)
+    })
+    const hoje = new Date()
+    const pendenciasUnicas = Array.from(grupos.values()).map(items => {
+      const primeiro = items[0]
+      const ultimo = items[items.length - 1]
+      const primeiraData = new Date(primeiro.checklists?.data + 'T00:00:00')
+      const dias = Math.floor((hoje.getTime() - primeiraData.getTime()) / (1000 * 60 * 60 * 24))
+      return { ...ultimo, primeiraData: primeiro.checklists?.data, diasSemResolucao: dias }
     })
     setPendencias(pendenciasUnicas)
     setCarregando(false)
@@ -88,6 +103,24 @@ export default function SupervisorHome() {
 
   function formatarData(data: string) {
     return new Date(data + 'T00:00:00').toLocaleDateString('pt-BR')
+  }
+
+  async function agendarManutencao(e: React.FormEvent) {
+    e.preventDefault()
+    if (!agendando) return
+    setSalvandoManutencao(true)
+    await supabase.from('manutencoes').insert({
+      veiculo_id: agendando.checklists?.veiculo_id,
+      tipo: tipoManutencao,
+      descricao: descricaoManutencao,
+      data_prevista: dataPrevManutencao,
+      status: 'agendada',
+    })
+    setAgendando(null)
+    setTipoManutencao('Outro')
+    setDescricaoManutencao('')
+    setDataPrevManutencao('')
+    setSalvandoManutencao(false)
   }
 
   if (!usuario) return null
@@ -214,16 +247,29 @@ export default function SupervisorHome() {
                 <div key={p.id} className="bg-white rounded-2xl border border-yellow-200 p-5">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <span className="text-xs font-bold text-gray-400">Item {p.checklist_templates?.numero_item}</span>
                         <span className="text-xs text-gray-400">•</span>
                         <span className="text-xs text-gray-400">{p.checklists?.veiculos?.placa}</span>
                         <span className="text-xs text-gray-400">•</span>
-                        <span className="text-xs text-gray-400">{formatarData(p.checklists?.data)}</span>
+                        <span className="text-xs text-gray-400">desde {formatarData(p.primeiraData || p.checklists?.data)}</span>
+                        {(p.diasSemResolucao ?? 0) >= 0 && (
+                          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${(p.diasSemResolucao ?? 0) >= 7 ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>
+                            {p.diasSemResolucao === 0 ? 'hoje' : `${p.diasSemResolucao}d sem resolução`}
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm font-medium text-gray-900">{p.checklist_templates?.descricao}</p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700 flex-shrink-0">NC</span>
+                    <div className="flex flex-col items-end gap-2 flex-shrink-0">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">NC</span>
+                      <button
+                        onClick={() => { setAgendando(p); setDescricaoManutencao(p.checklist_templates?.descricao || '') }}
+                        className="text-xs bg-[#1e3572] text-white px-3 py-1.5 rounded-lg font-medium hover:bg-[#162960] transition-colors"
+                      >
+                        Agendar
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))
@@ -231,6 +277,50 @@ export default function SupervisorHome() {
           </div>
         )}
       </div>
+
+      {agendando && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-bold text-gray-900 mb-1">Agendar manutenção</h2>
+            <p className="text-sm text-gray-500 mb-5">
+              {agendando.checklists?.veiculos?.placa} — {agendando.checklist_templates?.descricao}
+            </p>
+            <form onSubmit={agendarManutencao} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
+                <select value={tipoManutencao} onChange={(e) => setTipoManutencao(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#2db84b]">
+                  {['Troca de óleo','Revisão geral','Troca de pneus','Freios','Suspensão','Sistema hidráulico','Tacógrafo','Ensaio acústico','Lubrificação do guindauto','Outro'].map(t => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
+                <input type="text" value={descricaoManutencao} onChange={(e) => setDescricaoManutencao(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#2db84b]"
+                  placeholder="Descrição do serviço" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Data prevista</label>
+                <input type="date" value={dataPrevManutencao} onChange={(e) => setDataPrevManutencao(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#2db84b]"
+                  required />
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button type="button" onClick={() => setAgendando(null)}
+                  className="flex-1 py-3 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={salvandoManutencao}
+                  className="flex-1 py-3 rounded-xl bg-[#1e3572] text-white text-sm font-semibold hover:bg-[#162960] disabled:opacity-50">
+                  {salvandoManutencao ? 'Salvando...' : 'Agendar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
