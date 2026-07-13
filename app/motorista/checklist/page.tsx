@@ -14,6 +14,7 @@ interface ItemChecklist {
   status: StatusItem
   foto?: string
   observacao?: string
+  pendenciaAnterior?: boolean
 }
 
 const SECOES: Record<string, string> = {
@@ -41,18 +42,56 @@ export default function Checklist() {
     if (!dados) { router.push('/'); return }
     const u = JSON.parse(dados)
     setUsuario(u)
-    carregarItens()
+    carregarItens(u.veiculo_placa)
   }, [router])
 
-  async function carregarItens() {
-    const { data } = await supabase
+  async function carregarItens(veiculoPlaca: string) {
+    const { data: templates } = await supabase
       .from('checklist_templates')
       .select('*')
       .order('numero_item')
 
-    if (data) {
-      setItens(data.map((d) => ({ ...d, status: null })))
+    if (!templates) return
+
+    const hoje = new Date().toISOString().split('T')[0]
+    const placaLimpa = veiculoPlaca?.replace('-', '') || ''
+
+    const pendenciasAnteriores = new Set<number>()
+
+    if (placaLimpa) {
+      const { data: veiculo } = await supabase
+        .from('veiculos')
+        .select('id')
+        .eq('placa', placaLimpa)
+        .single()
+
+      if (veiculo) {
+        const { data: ultimoChecklist } = await supabase
+          .from('checklists')
+          .select('id')
+          .eq('veiculo_id', veiculo.id)
+          .lt('data', hoje)
+          .order('data', { ascending: false })
+          .limit(1)
+          .single()
+
+        if (ultimoChecklist) {
+          const { data: itensNC } = await supabase
+            .from('itens_checklist')
+            .select('template_id')
+            .eq('checklist_id', ultimoChecklist.id)
+            .eq('status', 'NC')
+
+          itensNC?.forEach((i) => pendenciasAnteriores.add(i.template_id))
+        }
+      }
     }
+
+    setItens(templates.map((d) => ({
+      ...d,
+      status: pendenciasAnteriores.has(d.id) ? 'NC' : null,
+      pendenciaAnterior: pendenciasAnteriores.has(d.id),
+    })))
   }
 
   function atualizarStatus(id: number, status: StatusItem) {
@@ -258,14 +297,26 @@ export default function Checklist() {
                         {item.numero_item}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm text-gray-800 leading-snug">{item.descricao}</p>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm text-gray-800 leading-snug">{item.descricao}</p>
+                          {item.pendenciaAnterior && (
+                            <span className="flex-shrink-0 text-xs font-semibold bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full">
+                              Pendência anterior
+                            </span>
+                          )}
+                        </div>
                         <div className="flex gap-2 mt-3">
                           {(['C', 'NC', 'NA'] as StatusItem[]).map((s) => (
                             <button
                               key={s}
+                              disabled={item.pendenciaAnterior}
                               onClick={() => atualizarStatus(item.id, s)}
                               className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all ${
-                                item.status === s
+                                item.pendenciaAnterior
+                                  ? s === 'NC'
+                                    ? 'bg-red-200 border-red-200 text-red-400 cursor-not-allowed'
+                                    : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed'
+                                  : item.status === s
                                   ? s === 'C'
                                     ? 'bg-[#2db84b] border-[#2db84b] text-white'
                                     : s === 'NC'
@@ -278,7 +329,7 @@ export default function Checklist() {
                             </button>
                           ))}
                         </div>
-                        {item.status === 'NC' && (
+                        {item.status === 'NC' && !item.pendenciaAnterior && (
                           <div className="mt-2 space-y-2">
                             {item.foto ? (
                               <div className="relative">
